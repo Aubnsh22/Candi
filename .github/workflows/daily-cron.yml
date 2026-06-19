@@ -1,0 +1,18 @@
+# Optional GitHub Actions scheduler for the daily pipeline.
+# Add repository secrets: APP_URL (e.g. https://candi.example.com) and CRON_SECRET.
+name: Candi Daily Pipeline
+
+on:
+  schedule:
+    - cron: "0 8 * * *" # 08:00 UTC daily
+  workflow_dispatch: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger daily pipeline
+        run: |
+          curl -sS -X POST \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.APP_URL }}/api/cron/daily"

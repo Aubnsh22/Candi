@@ -1,0 +1,69 @@
+# ============================================================
+# Candi - Docker Compose (app + PostgreSQL + daily cron)
+# ============================================================
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: candi-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: candi
+      POSTGRES_PASSWORD: candi
+      POSTGRES_DB: candi
+    ports:
+      - "5432:5432"
+    volumes:
+      - candi_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U candi"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    container_name: candi-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://candi:candi@db:5432/candi?schema=public"
+      AUTH_SECRET: "${AUTH_SECRET:-change-me-in-production}"
+      NEXTAUTH_SECRET: "${AUTH_SECRET:-change-me-in-production}"
+      NEXTAUTH_URL: "${NEXTAUTH_URL:-http://localhost:3000}"
+      AUTH_TRUST_HOST: "true"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      GROQ_MODEL: "${GROQ_MODEL:-llama-3.3-70b-versatile}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      EMAIL_FROM: "${EMAIL_FROM:-Candi <noreply@candi.app>}"
+      CRON_SECRET: "${CRON_SECRET:-change-me-cron-secret}"
+      UPLOAD_DIR: "/app/uploads"
+      ENABLE_SAMPLE_JOBS: "${ENABLE_SAMPLE_JOBS:-true}"
+      ENABLE_LIVE_SCRAPING: "${ENABLE_LIVE_SCRAPING:-false}"
+    ports:
+      - "3000:3000"
+    volumes:
+      - candi_uploads:/app/uploads
+
+  # Optional: triggers the daily pipeline at 08:00 via the protected endpoint.
+  cron:
+    image: alpine:3.20
+    container_name: candi-cron
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      CRON_SECRET: "${CRON_SECRET:-change-me-cron-secret}"
+    entrypoint: >
+      sh -c "apk add --no-cache curl tzdata >/dev/null &&
+      echo '0 8 * * * curl -s -H \"Authorization: Bearer $$CRON_SECRET\" http://app:3000/api/cron/daily >> /var/log/cron.log 2>&1' > /etc/crontabs/root &&
+      crond -f -l 8"
+
+volumes:
+  candi_db:
+  candi_uploads:
